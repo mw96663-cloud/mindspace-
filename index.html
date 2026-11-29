@@ -436,8 +436,13 @@ body {
   display: block;
   width: 100%;
   height: 100%;
-}
 
+  /* 支援觸控拖曳與角色融合 */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
 /* 四個主要操作按鈕固定在右下角 */
 #floatingControls {
   position: fixed;

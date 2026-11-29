@@ -1506,9 +1506,9 @@ fusion.getLastGeneratedResult = function() {
   if (!fusion) return;
 
   // 音效檔案路徑
-  const audio = new Audio(
-    "./sounds/fusion-loop.mp3"
-  );
+const audio = new Audio(
+  "./assets/animal/sounds/fusion-loop.mp3"
+);
 
   // 循環播放
   audio.loop = true;

@@ -1450,9 +1450,9 @@ window.dispatchEvent(
       }
 
       console.error(
-      "[Mindspace Fusion V5] 融合失敗"
-        error
-      );
+  "[Mindspace Fusion V5] 融合失敗",
+  error
+);
 
     } finally {
       if (

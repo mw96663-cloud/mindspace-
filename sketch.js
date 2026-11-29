@@ -118,6 +118,7 @@ function setup() {
 }
 
 
+
 function draw() {
   worldTime += min(deltaTime, 100) / 1000;
 
@@ -125,6 +126,9 @@ function draw() {
   drawWorldZones();
   drawEnvironmentLayers();
   drawAmbientParticles();
+
+  // 更新融合中的角色位置
+  window.MindspaceFusion?.updateFusion?.();
 
   for (const item of creations) {
     updateCreation(item);
@@ -134,9 +138,10 @@ function draw() {
   drawEffects();
   drawSelectionIndicator();
 
-  // Mindspace｜融合碰撞提示
+  // 碰撞提示與融合能量動畫
   window.MindspaceFusion?.drawPreview();
 }
+
 
 /* =====================================
    02｜世界類型
@@ -1602,6 +1607,7 @@ function drawStar(x, y, r1, r2, points) {
    14｜點選與拖曳作品
 ===================================== */
 
+
 function mousePressed() {
   if (
     document.querySelector(
@@ -1624,6 +1630,11 @@ function mousePressed() {
   ) {
     const item = creations[i];
 
+    // 融合中的角色不可再次拖曳
+    if (item.mindspaceFusionLocked) {
+      continue;
+    }
+
     if (
       mouseX > item.x - item.w / 2 &&
       mouseX < item.x + item.w / 2 &&
@@ -1636,12 +1647,15 @@ function mousePressed() {
 
       dragDX = mouseX - item.x;
       dragDY = mouseY - item.y;
+
       mindspaceDragStartX = mouseX;
       mindspaceDragStartY = mouseY;
+
       return false;
     }
   }
 }
+
 
 /* ==========================================
    Mindspace｜拖曳到螢幕邊界移除積木
@@ -5649,4 +5663,82 @@ state.description = "";
           Boolean(item.originalPNG)
       };
     };
+})();
+
+/* ==========================================
+   Mindspace Fusion V2
+   角色活動鎖定與融合視覺
+========================================== */
+
+(() => {
+  "use strict";
+
+  if (window.mindspaceFusionSketchV2) {
+    return;
+  }
+
+  window.mindspaceFusionSketchV2 = true;
+
+  const previousUpdateCreation =
+    updateCreation;
+
+  const previousDrawCreation =
+    drawCreation;
+
+  // 暫停融合角色的自主活動
+  updateCreation = function(item) {
+    if (item.mindspaceFusionLocked) {
+      return;
+    }
+
+    return previousUpdateCreation.apply(
+      this,
+      arguments
+    );
+  };
+
+  // 融合角色縮小及淡出
+  drawCreation = function(item) {
+    const visual =
+      window.MindspaceFusion
+        ?.getVisualState?.(item);
+
+    if (!visual) {
+      return previousDrawCreation.apply(
+        this,
+        arguments
+      );
+    }
+
+    if (visual.hidden) return;
+
+    push();
+
+    drawingContext.save();
+
+    try {
+      drawingContext.globalAlpha =
+        visual.alpha;
+
+      translate(item.x, item.y);
+
+      scale(visual.scale);
+
+      translate(-item.x, -item.y);
+
+      previousDrawCreation.apply(
+        this,
+        arguments
+      );
+
+    } finally {
+      drawingContext.restore();
+
+      pop();
+    }
+  };
+
+  console.info(
+    "[Mindspace Fusion V2] 角色動畫控制已整合"
+  );
 })();

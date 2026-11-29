@@ -157,6 +157,58 @@
   const pendingSaves = new Map();
 
   const activeSaves = new Map();
+  // ==========================================
+// V2｜共同生命互動狀態
+// ==========================================
+
+const lifeParticles = [];
+
+const LIFE_CONFIG = {
+
+  rainforest: {
+    speedMin: 0.025,
+    speedMax: 0.055,
+    restChance: 0.12,
+    encounterDistance: 0.12,
+    movement: "walk"
+  },
+
+  temperate: {
+    speedMin: 0.012,
+    speedMax: 0.035,
+    restChance: 0.25,
+    encounterDistance: 0.13,
+    movement: "walk"
+  },
+
+  aviary: {
+    speedMin: 0.035,
+    speedMax: 0.065,
+    restChance: 0.06,
+    encounterDistance: 0.14,
+    movement: "float"
+  },
+
+  kids_zoo: {
+    speedMin: 0.025,
+    speedMax: 0.050,
+    restChance: 0.08,
+    encounterDistance: 0.12,
+    movement: "bounce"
+  }
+
+};
+
+const LIFE_COLORS = [
+  "#FFCC66",
+  "#FF91A4",
+  "#83D6A3",
+  "#8CC9FF",
+  "#C8A4FF",
+  "#FFFFFF"
+];
+
+const MAX_LIFE_PARTICLES = 240;
 
   // ==========================================
   // 03｜基本工具
@@ -751,40 +803,83 @@
         );
       };
 
-      p.draw = () => {
+     p.draw = () => {
 
-        p.clear();
+  p.clear();
 
-        if (!opened) return;
+  if (!opened) return;
 
-        const now = p.millis();
+  const now = p.millis();
 
-        const dt = Math.min(
-          (now - previousTime) / 1000,
-          0.05
-        );
+  const dt = Math.max(
 
-        previousTime = now;
+    0,
 
-        const orderedObjects =
-          [...objects.values()]
-            .sort((a, b) => a.y - b.y);
+    Math.min(
 
-        for (const item of orderedObjects) {
+      (now - previousTime) / 1000,
 
-          updateObject(
-            item,
-            dt,
-            now / 1000
-          );
+      0.05
 
-          drawObject(
-            p,
-            item,
-            now / 1000
-          );
-        }
-      };
+    )
+  );
+
+  previousTime = now;
+
+  const time = now / 1000;
+
+  // 更新所有積木生命
+
+  for (const item of objects.values()) {
+
+    updateObject(
+
+      item,
+
+      dt,
+
+      time
+
+    );
+  }
+
+  // 偵測生物之間的相遇
+
+  updateLifeEncounters(p);
+
+  // 依照地面位置排序
+  // 讓前方生物遮住後方生物
+
+  const orderedObjects =
+    [...objects.values()]
+      .sort((a, b) => a.y - b.y);
+
+  // 繪製所有作品
+
+  for (const item of orderedObjects) {
+
+    drawObject(
+
+      p,
+
+      item,
+
+      time
+
+    );
+  }
+
+  // 最後繪製粒子
+  // 讓粒子出現在積木上方
+
+  updateLifeParticles(
+
+    p,
+
+    dt
+
+  );
+};
 
       p.windowResized = () => {
 
@@ -878,180 +973,900 @@
   // 08｜建立棲地物件
   // ==========================================
 
-  function createWorldObject(
-    data,
+ // ==========================================
+// V2｜建立具有生命行為的積木作品
+// ==========================================
+
+function createWorldObject(
+  data,
+  image,
+  saved = true
+) {
+
+  const habitat = getHabitat(data.zoneId);
+
+  const config = LIFE_CONFIG[data.zoneId];
+
+  const now = performance.now();
+
+  return {
+
+    id: data.id,
+
+    assetId: data.assetId || null,
+
+    zoneId: data.zoneId,
+
+    soundId: data.soundId || "",
+
+    name: data.name || "我的積木生物",
+
+    type: data.type || "character",
+
+    imagePath: data.imagePath || "",
+
     image,
-    saved = true
-  ) {
 
-    const habitat = getHabitat(
-      data.zoneId
-    );
+    x: clamp(
+      Number(data.x ?? 0.5),
+      0,
+      1
+    ),
 
-    return {
+    y: clamp(
+      Number(data.y ?? 0.7),
+      0,
+      1
+    ),
 
-      id: data.id,
+    size: clamp(
+      Number(data.size ?? 0.15),
+      0.01,
+      1
+    ),
 
-      assetId: data.assetId || null,
+    speed: randomBetween(
+      config.speedMin,
+      config.speedMax
+    ),
 
-      zoneId: data.zoneId,
+    direction:
+      Math.random() > 0.5 ? 1 : -1,
 
-      soundId: data.soundId || "",
+    phase: randomBetween(
+      0,
+      Math.PI * 2
+    ),
 
-      name: data.name || "我的積木生物",
+    movement: habitat.movement,
 
-      type: data.type || "character",
+    bounce: 0,
 
-      imagePath: data.imagePath || "",
+    angle: 0,
 
-      image,
+    saved,
 
-      x: clamp(
-        Number(data.x ?? 0.5),
-        0,
-        1
-      ),
+    dragging: false,
 
-      y: clamp(
-        Number(data.y ?? 0.7),
-        0,
-        1
-      ),
+    pauseUntil: 0,
 
-      size: clamp(
-        Number(data.size ?? 0.15),
-        0.01,
-        1
-      ),
+    // V2｜自主活動
 
-      speed: randomBetween(
-        0.012,
-        0.045
-      ),
+    nextDecisionAt:
+      now + randomBetween(2000, 5000),
 
-      direction:
-        Math.random() > 0.5 ? 1 : -1,
+    targetY: clamp(
+      Number(data.y ?? 0.7),
+      habitat.minY,
+      habitat.maxY
+    ),
 
-      phase: randomBetween(
-        0,
-        Math.PI * 2
-      ),
+    // V2｜入場動畫
 
-      movement: habitat.movement,
+    spawnStart: saved ? null : now,
 
-      bounce: 0,
+    spawnDuration: 3000,
 
-      angle: 0,
+    spawnScale: saved ? 1 : 0.25,
 
-      saved,
+    spawnAlpha: saved ? 1 : 0,
 
-      dragging: false,
+    spawnBurstDone: saved,
 
-      pauseUntil: 0
-    };
-  }
+    // V2｜觸碰反應
+
+    reactionStart: null,
+
+    reactionUntil: 0,
+
+    reactionType: "",
+
+    // V2｜生物相遇
+
+    encounterCooldown:
+      now + randomBetween(3500, 6500),
+
+    encounterUntil: 0
+
+  };
+}
 
   // ==========================================
   // 09｜積木生物自主活動
   // ==========================================
+  // ==========================================
+// V2｜生命粒子特效
+// ==========================================
 
-  function updateObject(item, dt, time) {
+function emitLifeParticles(
+  x,
+  y,
+  count = 12,
+  type = "sparkle"
+) {
 
-    if (item.dragging) return;
+  for (let i = 0; i < count; i++) {
 
-    if (item.type === "environment") {
+    if (
+      lifeParticles.length >=
+      MAX_LIFE_PARTICLES
+    ) {
 
-      item.bounce = 0;
-
-      item.angle = 0;
-
-      return;
+      lifeParticles.shift();
     }
 
-    if (performance.now() < item.pauseUntil) {
-
-      item.bounce = 0;
-
-      item.angle = 0;
-
-      return;
-    }
-
-    const habitat = getHabitat(
-      item.zoneId
+    const angle = randomBetween(
+      0,
+      Math.PI * 2
     );
 
-    item.x +=
-      item.direction
-      * item.speed
-      * dt;
+    const speed = randomBetween(
+      0.025,
+      0.095
+    );
 
-    const minX = 0.10;
+    const duration = randomBetween(
+      0.65,
+      1.5
+    );
 
-    const maxX = 0.90;
+    lifeParticles.push({
 
-    if (item.x >= maxX) {
+      x,
 
-      item.x = maxX;
+      y,
 
-      item.direction = -1;
+      vx: Math.cos(angle) * speed,
+
+      vy: Math.sin(angle) * speed - 0.025,
+
+      size: randomBetween(5, 13),
+
+      life: duration,
+
+      maxLife: duration,
+
+      rotation: randomBetween(
+        0,
+        Math.PI * 2
+      ),
+
+      color: LIFE_COLORS[
+        Math.floor(
+          Math.random() *
+          LIFE_COLORS.length
+        )
+      ],
+
+      type
+
+    });
+  }
+}
+
+
+// ==========================================
+// V2｜繪製愛心
+// ==========================================
+
+function drawLifeHeart(p, size) {
+
+  p.beginShape();
+
+  p.vertex(0, size * 0.45);
+
+  p.bezierVertex(
+    -size,
+    -size * 0.15,
+    -size * 0.45,
+    -size,
+    0,
+    -size * 0.35
+  );
+
+  p.bezierVertex(
+    size * 0.45,
+    -size,
+    size,
+    -size * 0.15,
+    0,
+    size * 0.45
+  );
+
+  p.endShape(p.CLOSE);
+}
+
+
+// ==========================================
+// V2｜繪製星星
+// ==========================================
+
+function drawLifeStar(p, size) {
+
+  p.beginShape();
+
+  for (let i = 0; i < 8; i++) {
+
+    const angle =
+      i * Math.PI / 4 -
+      Math.PI / 2;
+
+    const radius =
+      i % 2 === 0
+        ? size
+        : size * 0.32;
+
+    p.vertex(
+
+      Math.cos(angle) * radius,
+
+      Math.sin(angle) * radius
+
+    );
+  }
+
+  p.endShape(p.CLOSE);
+}
+
+
+// ==========================================
+// V2｜更新及繪製粒子
+// ==========================================
+
+function updateLifeParticles(p, dt) {
+
+  for (
+    let i = lifeParticles.length - 1;
+    i >= 0;
+    i--
+  ) {
+
+    const particle = lifeParticles[i];
+
+    particle.life -= dt;
+
+    if (particle.life <= 0) {
+
+      lifeParticles.splice(i, 1);
+
+      continue;
     }
 
-    if (item.x <= minX) {
+    particle.x += particle.vx * dt;
 
-      item.x = minX;
+    particle.y += particle.vy * dt;
 
-      item.direction = 1;
-    }
+    particle.vy -= 0.012 * dt;
 
-    if (item.movement === "float") {
+    particle.rotation += dt;
 
-      item.bounce =
-        Math.sin(
-          time * 2 + item.phase
-        ) * 0.025;
+    const alpha = clamp(
+      particle.life / particle.maxLife,
+      0,
+      1
+    );
 
-      item.angle =
-        Math.sin(
-          time * 1.5 + item.phase
-        ) * 0.06;
+    const color = p.color(
+      particle.color
+    );
 
-    } else if (item.movement === "bounce") {
+    color.setAlpha(alpha * 255);
 
-      item.bounce =
-        -Math.abs(
-          Math.sin(
-            time * 3 + item.phase
-          )
-        ) * 0.018;
+    p.push();
 
-      item.angle =
-        Math.sin(
-          time * 3 + item.phase
-        ) * 0.035;
+    p.translate(
+      particle.x * p.width,
+      particle.y * p.height
+    );
+
+    p.rotate(particle.rotation * 0.25);
+
+    p.noStroke();
+
+    p.fill(color);
+
+    const size =
+      particle.size *
+      (0.5 + alpha * 0.5);
+
+    if (particle.type === "heart") {
+
+      drawLifeHeart(p, size);
+
+    } else if (
+      particle.type === "sparkle"
+    ) {
+
+      drawLifeStar(p, size * 0.7);
 
     } else {
 
-      item.bounce =
-        Math.sin(
-          time * 4 + item.phase
-        ) * 0.004;
-
-      item.angle =
-        Math.sin(
-          time * 4 + item.phase
-        ) * 0.025;
+      p.circle(0, 0, size);
     }
 
-    item.y = clamp(
+    p.pop();
+  }
+}
 
-      item.y,
+
+// ==========================================
+// V2｜觸碰生物後的反應
+// ==========================================
+
+function triggerLifeReaction(
+  item,
+  type = "touch"
+) {
+
+  if (!item || !item.image) return;
+
+  const now = performance.now();
+
+  item.reactionStart = now;
+
+  item.reactionUntil =
+    now + (type === "encounter" ? 1300 : 900);
+
+  item.reactionType = type;
+
+  item.pauseUntil = Math.max(
+
+    item.pauseUntil || 0,
+
+    now + 1100
+
+  );
+
+  emitLifeParticles(
+
+    item.x,
+
+    item.y - item.size * 0.45,
+
+    type === "encounter" ? 5 : 14,
+
+    type === "encounter"
+      ? "heart"
+      : "sparkle"
+
+  );
+}
+
+
+// ==========================================
+// V2｜不同兒童的作品相遇
+// ==========================================
+
+let nextEncounterCheck = 0;
+
+function updateLifeEncounters(p) {
+
+  const now = performance.now();
+
+  // 每 250ms 偵測一次
+  // 不需要每一幀都比對所有生物
+
+  if (now < nextEncounterCheck) return;
+
+  nextEncounterCheck = now + 250;
+
+  const creatures = [...objects.values()]
+    .filter(item =>
+
+      item.image &&
+
+      item.type === "character" &&
+
+      !item.dragging &&
+
+      item.spawnStart === null &&
+
+      now >= item.encounterCooldown &&
+
+      now >= item.reactionUntil
+
+    );
+
+  const baseSize = Math.min(
+    p.width,
+    p.height
+  );
+
+  for (
+    let i = 0;
+    i < creatures.length;
+    i++
+  ) {
+
+    const a = creatures[i];
+
+    if (now < a.encounterCooldown) {
+      continue;
+    }
+
+    for (
+      let j = i + 1;
+      j < creatures.length;
+      j++
+    ) {
+
+      const b = creatures[j];
+
+      if (
+        now < b.encounterCooldown ||
+        a.zoneId !== b.zoneId
+      ) {
+
+        continue;
+      }
+
+      const config =
+        LIFE_CONFIG[a.zoneId];
+
+      const dx =
+        (a.x - b.x) * p.width;
+
+      const dy =
+        (
+          a.y + a.bounce -
+          b.y - b.bounce
+        ) * p.height;
+
+      const distance =
+        Math.hypot(dx, dy);
+
+      const threshold =
+        baseSize *
+        config.encounterDistance;
+
+      if (distance > threshold) {
+        continue;
+      }
+
+      // 相遇後短暫停留
+
+      a.encounterUntil = now + 1300;
+
+      b.encounterUntil = now + 1300;
+
+      // 避免同一群生物不斷產生特效
+
+      a.encounterCooldown =
+        now + randomBetween(6500, 10000);
+
+      b.encounterCooldown =
+        now + randomBetween(6500, 10000);
+
+      triggerLifeReaction(
+        a,
+        "encounter"
+      );
+
+      triggerLifeReaction(
+        b,
+        "encounter"
+      );
+
+      emitLifeParticles(
+
+        (a.x + b.x) / 2,
+
+        (a.y + b.y) / 2 - 0.10,
+
+        6,
+
+        "heart"
+
+      );
+
+      break;
+    }
+  }
+}
+  // ==========================================
+// V2｜積木生物自主生命行為
+// ==========================================
+
+function updateObject(item, dt, time) {
+
+  const now = performance.now();
+
+  const habitat = getHabitat(
+    item.zoneId
+  );
+
+  const config = LIFE_CONFIG[
+    item.zoneId
+  ];
+
+  // ======================================
+  // A｜新作品三秒入場動畫
+  // ======================================
+
+  if (item.spawnStart !== null) {
+
+    const elapsed =
+      now - item.spawnStart;
+
+    const progress = clamp(
+
+      elapsed / item.spawnDuration,
+
+      0,
+
+      1
+
+    );
+
+    const ease =
+      1 - Math.pow(1 - progress, 3);
+
+    item.spawnScale =
+      0.25 + ease * 0.75;
+
+    item.spawnAlpha =
+      Math.min(1, progress * 3);
+
+    item.bounce =
+      -Math.sin(progress * Math.PI)
+      * 0.045;
+
+    item.angle =
+      Math.sin(progress * Math.PI * 2)
+      * 0.06;
+
+    if (
+
+      progress >= 0.35 &&
+
+      !item.spawnBurstDone
+
+    ) {
+
+      item.spawnBurstDone = true;
+
+      emitLifeParticles(
+
+        item.x,
+
+        item.y - item.size * 0.45,
+
+        26,
+
+        "sparkle"
+
+      );
+    }
+
+    if (progress >= 1) {
+
+      item.spawnStart = null;
+
+      item.spawnScale = 1;
+
+      item.spawnAlpha = 1;
+
+      item.bounce = 0;
+
+      item.angle = 0;
+
+      emitLifeParticles(
+
+        item.x,
+
+        item.y - item.size * 0.35,
+
+        10,
+
+        "circle"
+
+      );
+
+    } else {
+
+      return;
+    }
+  }
+
+  // ======================================
+  // B｜拖曳期間停止自主活動
+  // ======================================
+
+  if (item.dragging) {
+
+    item.bounce = 0;
+
+    item.angle = 0;
+
+    return;
+  }
+
+  // ======================================
+  // C｜觸碰與相遇反應
+  // ======================================
+
+  if (
+
+    item.reactionStart !== null &&
+
+    now < item.reactionUntil
+
+  ) {
+
+    const duration =
+      item.reactionUntil -
+      item.reactionStart;
+
+    const progress = clamp(
+
+      (now - item.reactionStart) /
+      Math.max(1, duration),
+
+      0,
+
+      1
+
+    );
+
+    item.bounce =
+
+      -Math.abs(
+        Math.sin(progress * Math.PI * 2)
+      )
+
+      * 0.035
+
+      * (1 - progress);
+
+    item.angle =
+
+      Math.sin(progress * Math.PI * 6)
+
+      * 0.14
+
+      * (1 - progress);
+
+    return;
+  }
+
+  item.reactionStart = null;
+
+  item.reactionType = "";
+
+  // ======================================
+  // D｜環境物件保持靜止
+  // ======================================
+
+  if (item.type === "environment") {
+
+    item.bounce = 0;
+
+    item.angle = 0;
+
+    return;
+  }
+
+  // ======================================
+  // E｜休息及相遇停留
+  // ======================================
+
+  if (
+
+    now < item.pauseUntil ||
+
+    now < item.encounterUntil
+
+  ) {
+
+    item.bounce *= 0.85;
+
+    item.angle *= 0.85;
+
+    return;
+  }
+
+  // ======================================
+  // F｜自主決策
+  // ======================================
+
+  if (now >= item.nextDecisionAt) {
+
+    item.nextDecisionAt =
+      now + randomBetween(2500, 6500);
+
+    // 隨機休息
+
+    if (Math.random() < config.restChance) {
+
+      item.pauseUntil =
+        now + randomBetween(800, 2200);
+
+      return;
+    }
+
+    // 隨機改變方向
+
+    if (Math.random() < 0.4) {
+
+      item.direction *= -1;
+    }
+
+    // 隨機調整速度
+
+    item.speed = randomBetween(
+
+      config.speedMin,
+
+      config.speedMax
+
+    );
+
+    // 產生新的活動高度
+
+    item.targetY = randomBetween(
 
       habitat.minY,
 
       habitat.maxY
+
     );
   }
+
+  // ======================================
+  // G｜水平移動
+  // ======================================
+
+  item.x +=
+
+    item.direction *
+
+    item.speed *
+
+    dt;
+
+  const minX = 0.10;
+
+  const maxX = 0.90;
+
+  if (item.x >= maxX) {
+
+    item.x = maxX;
+
+    item.direction = -1;
+  }
+
+  if (item.x <= minX) {
+
+    item.x = minX;
+
+    item.direction = 1;
+  }
+
+  // ======================================
+  // H｜四個園區不同的活動方式
+  // ======================================
+
+  if (item.zoneId === "rainforest") {
+
+    // 雨林：自由探索與輕微擺動
+
+    item.y +=
+
+      (item.targetY - item.y)
+
+      * Math.min(1, dt * 0.65);
+
+    item.bounce =
+
+      Math.sin(time * 5 + item.phase)
+
+      * 0.007;
+
+    item.angle =
+
+      Math.sin(time * 4 + item.phase)
+
+      * 0.045;
+
+  } else if (item.zoneId === "temperate") {
+
+    // 溫帶：緩慢行走與休息
+
+    item.y +=
+
+      (item.targetY - item.y)
+
+      * Math.min(1, dt * 0.35);
+
+    item.bounce =
+
+      Math.sin(time * 3 + item.phase)
+
+      * 0.004;
+
+    item.angle =
+
+      Math.sin(time * 3 + item.phase)
+
+      * 0.025;
+
+  } else if (item.zoneId === "aviary") {
+
+    // 鳥園：自由飛行與高度變化
+
+    item.y +=
+
+      (item.targetY - item.y)
+
+      * Math.min(1, dt * 0.85);
+
+    item.bounce =
+
+      Math.sin(time * 2 + item.phase)
+
+      * 0.035;
+
+    item.angle =
+
+      Math.sin(time * 1.5 + item.phase)
+
+      * 0.08;
+
+  } else if (item.zoneId === "kids_zoo") {
+
+    // 兒童動物園：活潑跳躍
+
+    item.y +=
+
+      (item.targetY - item.y)
+
+      * Math.min(1, dt * 0.5);
+
+    item.bounce =
+
+      -Math.abs(
+
+        Math.sin(time * 4 + item.phase)
+
+      ) * 0.035;
+
+    item.angle =
+
+      Math.sin(time * 4 + item.phase)
+
+      * 0.055;
+  }
+
+  item.y = clamp(
+
+    item.y,
+
+    habitat.minY,
+
+    habitat.maxY
+
+  );
+}
 
   // ==========================================
   // 10｜維持原始積木比例
@@ -1089,272 +1904,537 @@
   // 11｜繪製積木作品
   // ==========================================
 
-  function drawObject(p, item, time) {
+ // ==========================================
+// V2｜繪製積木生命與入場效果
+// ==========================================
 
-    if (!item.image) return;
+function drawObject(p, item, time) {
 
-    const { w, h } =
-      getObjectDimensions(p, item);
+  if (!item.image) return;
 
-    const x = item.x * p.width;
+  const dimensions =
+    getObjectDimensions(p, item);
 
-    const groundY = item.y * p.height;
+  const scale =
+    item.spawnScale ?? 1;
 
-    const y =
-      groundY
-      + item.bounce * p.height
-      - h / 2;
+  const alpha =
+    item.spawnAlpha ?? 1;
 
-    // 地面柔和陰影
+  const w =
+    dimensions.w * scale;
+
+  const h =
+    dimensions.h * scale;
+
+  const x =
+    item.x * p.width;
+
+  const groundY =
+    item.y * p.height;
+
+  const y =
+
+    groundY +
+
+    item.bounce * p.height -
+
+    h / 2;
+
+  // ======================================
+  // 地面陰影
+  // ======================================
+
+  p.push();
+
+  p.noStroke();
+
+  p.fill(0, 0, 0, 38 * alpha);
+
+  p.ellipse(
+
+    x,
+
+    groundY,
+
+    w * 0.82,
+
+    Math.max(5, h * 0.13)
+
+  );
+
+  p.pop();
+
+  // ======================================
+  // 新作品入場光環
+  // ======================================
+
+  if (item.spawnStart !== null) {
+
+    const progress = clamp(
+
+      (
+        performance.now() -
+        item.spawnStart
+      ) / item.spawnDuration,
+
+      0,
+
+      1
+
+    );
+
+    p.push();
+
+    p.noFill();
+
+    p.stroke(
+
+      255,
+
+      225,
+
+      120,
+
+      180 * (1 - progress)
+
+    );
+
+    p.strokeWeight(3);
+
+    p.ellipse(
+
+      x,
+
+      groundY,
+
+      dimensions.w *
+        (0.4 + progress * 1.3),
+
+      dimensions.w *
+        (0.12 + progress * 0.4)
+
+    );
+
+    p.pop();
+  }
+
+  // ======================================
+  // 原始 PNG
+  // 保留積木原始造型及顏色
+  // ======================================
+
+  p.push();
+
+  p.translate(x, y);
+
+  p.rotate(item.angle);
+
+  const ctx = p.drawingContext;
+
+  ctx.save();
+
+  ctx.globalAlpha = clamp(
+    alpha,
+    0,
+    1
+  );
+
+  ctx.drawImage(
+
+    item.image,
+
+    -w / 2,
+
+    -h / 2,
+
+    w,
+
+    h
+
+  );
+
+  ctx.restore();
+
+  p.pop();
+
+  // ======================================
+  // 拖曳選取框
+  // ======================================
+
+  if (item.dragging) {
+
+    p.push();
+
+    p.noFill();
+
+    p.stroke(255, 230, 100);
+
+    p.strokeWeight(3);
+
+    p.rectMode(p.CENTER);
+
+    p.rect(
+
+      x,
+
+      y,
+
+      w + 12,
+
+      h + 12,
+
+      12
+
+    );
+
+    p.pop();
+  }
+
+  // ======================================
+  // 尚未完成雲端儲存
+  // ======================================
+
+  if (!item.saved) {
 
     p.push();
 
     p.noStroke();
 
-    p.fill(0, 0, 0, 38);
+    p.fill(255, 205, 80);
 
-    p.ellipse(
-      x,
-      groundY,
-      w * 0.82,
-      Math.max(5, h * 0.13)
+    p.circle(
+
+      x + w / 2,
+
+      y - h / 2,
+
+      13
+
     );
 
     p.pop();
-
-    // 原始 PNG
-    // 不改變積木造型、顏色及比例。
-
-    p.push();
-
-    p.translate(x, y);
-
-    p.rotate(item.angle);
-
-    // 使用原生 Canvas 繪製 HTMLImageElement。
-
-    const ctx = p.drawingContext;
-
-    ctx.drawImage(
-
-      item.image,
-
-      -w / 2,
-
-      -h / 2,
-
-      w,
-
-      h
-    );
-
-    p.pop();
-
-    // 拖曳時顯示外框
-
-    if (item.dragging) {
-
-      p.push();
-
-      p.noFill();
-
-      p.stroke(255, 230, 100);
-
-      p.strokeWeight(3);
-
-      p.rectMode(p.CENTER);
-
-      p.rect(
-        x,
-        y,
-        w + 12,
-        h + 12,
-        12
-      );
-
-      p.pop();
-    }
-
-    // 待儲存作品標示
-
-    if (!item.saved) {
-
-      p.push();
-
-      p.noStroke();
-
-      p.fill(255, 205, 80);
-
-      p.circle(
-        x + w / 2,
-        y - h / 2,
-        13
-      );
-
-      p.pop();
-    }
   }
-
+}
   // ==========================================
   // 12｜滑鼠與觸控拖曳
   // ==========================================
 
-  function installPointerEvents(canvas, p) {
+// ==========================================
+// V2｜點擊、觸控與拖曳互動
+// ==========================================
 
-    let activePointer = null;
+function installPointerEvents(canvas, p) {
 
-    let offsetX = 0;
+  let activePointer = null;
 
-    let offsetY = 0;
+  let offsetX = 0;
 
-    function getPoint(event) {
+  let offsetY = 0;
 
-      const rect =
-        canvas.getBoundingClientRect();
+  let startX = 0;
 
-      return {
+  let startY = 0;
 
-        x:
-          (event.clientX - rect.left)
-          / Math.max(1, rect.width)
-          * p.width,
+  let hasMoved = false;
 
-        y:
-          (event.clientY - rect.top)
-          / Math.max(1, rect.height)
-          * p.height
-      };
-    }
+  function getPoint(event) {
 
-    canvas.addEventListener(
+    const rect =
+      canvas.getBoundingClientRect();
 
-      "pointerdown",
+    return {
 
-      event => {
+      x:
 
-        if (!opened || dragging) return;
+        (event.clientX - rect.left)
+
+        / Math.max(1, rect.width)
+
+        * p.width,
+
+      y:
+
+        (event.clientY - rect.top)
+
+        / Math.max(1, rect.height)
+
+        * p.height
+
+    };
+  }
+
+  // ======================================
+  // A｜按下生物
+  // ======================================
+
+  canvas.addEventListener(
+
+    "pointerdown",
+
+    event => {
+
+      if (!opened || dragging) return;
+
+      if (
+
+        event.pointerType === "mouse" &&
+
+        event.button !== 0
+
+      ) return;
+
+      const point = getPoint(event);
+
+      const ordered =
+
+        [...objects.values()]
+
+          .sort((a, b) => b.y - a.y);
+
+      for (const item of ordered) {
+
+        if (!item.image) continue;
+
+        // 入場動畫完成後才能操作
+
+        if (item.spawnStart !== null) {
+          continue;
+        }
+
+        const { w, h } =
+          getObjectDimensions(p, item);
+
+        const x =
+          item.x * p.width;
+
+        const groundY =
+          item.y * p.height;
+
+        const y =
+
+          groundY +
+
+          item.bounce * p.height -
+
+          h / 2;
 
         if (
-          event.pointerType === "mouse" &&
-          event.button !== 0
-        ) return;
 
-        const point = getPoint(event);
+          Math.abs(point.x - x)
+            <= w / 2 + 10
 
-        const ordered =
-          [...objects.values()]
-            .sort((a, b) => b.y - a.y);
+          &&
 
-        for (const item of ordered) {
+          Math.abs(point.y - y)
+            <= h / 2 + 10
 
-          if (!item.image) continue;
+        ) {
 
-          const { w, h } =
-            getObjectDimensions(p, item);
+          event.preventDefault();
 
-          const x = item.x * p.width;
+          dragging = item;
 
-          const groundY =
-            item.y * p.height;
+          item.dragging = true;
 
-          const y =
-            groundY
-            + item.bounce * p.height
-            - h / 2;
+          item.bounce = 0;
 
-          if (
+          item.angle = 0;
 
-            Math.abs(point.x - x)
-              <= w / 2 + 8
+          activePointer =
+            event.pointerId;
 
-            &&
+          startX = point.x;
 
-            Math.abs(point.y - y)
-              <= h / 2 + 8
+          startY = point.y;
 
-          ) {
+          hasMoved = false;
 
-            event.preventDefault();
+          offsetX =
+            point.x - x;
 
-            dragging = item;
+          offsetY =
+            point.y - groundY;
 
-            item.dragging = true;
-
-            item.bounce = 0;
-
-            item.angle = 0;
-
-            activePointer = event.pointerId;
-
-            offsetX = point.x - x;
-
-            offsetY = point.y - groundY;
+          try {
 
             canvas.setPointerCapture(
               event.pointerId
             );
 
-            break;
+          } catch (error) {
+
+            console.warn(
+
+              "[Animal Habitat] Pointer capture",
+
+              error
+
+            );
           }
+
+          break;
         }
       }
-    );
+    }
+  );
 
-    canvas.addEventListener(
+  // ======================================
+  // B｜拖曳移動
+  // ======================================
 
-      "pointermove",
+  canvas.addEventListener(
 
-      event => {
+    "pointermove",
 
-        if (
-          !dragging ||
-          activePointer !== event.pointerId
-        ) return;
-
-        event.preventDefault();
-
-        const point = getPoint(event);
-
-        dragging.x = clamp(
-
-          (point.x - offsetX) / p.width,
-
-          0.05,
-
-          0.95
-        );
-
-        dragging.y = clamp(
-
-          (point.y - offsetY) / p.height,
-
-          0.15,
-
-          0.95
-        );
-      }
-    );
-
-    function endDrag(event) {
+    event => {
 
       if (
+
         !dragging ||
+
         activePointer !== event.pointerId
+
       ) return;
 
-      dragging.dragging = false;
+      event.preventDefault();
 
-      dragging.pauseUntil =
-        performance.now() + 1500;
+      const point = getPoint(event);
 
-      dragging = null;
+      const distance = Math.hypot(
 
-      activePointer = null;
+        point.x - startX,
+
+        point.y - startY
+
+      );
+
+      // 避免手指輕微晃動
+      // 被判定成拖曳
+
+      if (distance > 8) {
+
+        hasMoved = true;
+      }
+
+      if (!hasMoved) return;
+
+      dragging.x = clamp(
+
+        (point.x - offsetX) / p.width,
+
+        0.05,
+
+        0.95
+
+      );
+
+      dragging.y = clamp(
+
+        (point.y - offsetY) / p.height,
+
+        0.15,
+
+        0.95
+
+      );
+    }
+  );
+
+  // ======================================
+  // C｜放開生物
+  // ======================================
+
+  function endDrag(event) {
+
+    if (
+
+      !dragging ||
+
+      activePointer !== event.pointerId
+
+    ) return;
+
+    const item = dragging;
+
+    const wasMoved = hasMoved;
+
+    const cancelled =
+
+      event.type === "pointercancel" ||
+
+      event.type === "lostpointercapture";
+
+    item.dragging = false;
+
+    item.pauseUntil =
+      performance.now() + 1500;
+
+    const habitat = getHabitat(
+      item.zoneId
+    );
+
+    item.targetY = clamp(
+
+      item.y,
+
+      habitat.minY,
+
+      habitat.maxY
+
+    );
+
+    dragging = null;
+
+    activePointer = null;
+
+    hasMoved = false;
+
+    // 正常放開才觸發回饋
+
+    if (!cancelled) {
+
+      if (wasMoved) {
+
+        // 拖曳放開：小型粒子
+
+        emitLifeParticles(
+
+          item.x,
+
+          item.y - item.size * 0.35,
+
+          8,
+
+          "circle"
+
+        );
+
+        item.encounterCooldown =
+          performance.now();
+
+      } else {
+
+        // 單純點擊：跳躍與搖晃
+
+        triggerLifeReaction(
+
+          item,
+
+          "touch"
+
+        );
+      }
+    }
+
+    try {
 
       if (
+
         canvas.hasPointerCapture(
           event.pointerId
         )
+
       ) {
 
         canvas.releasePointerCapture(
@@ -1362,26 +2442,45 @@
         );
       }
 
-      // 拖曳只改變目前畫面的暫時位置。
-      // 不覆蓋 Firebase 歷史作品。
+    } catch (error) {
+
+      console.warn(
+
+        "[Animal Habitat] Pointer release",
+
+        error
+
+      );
     }
 
-    canvas.addEventListener(
-      "pointerup",
-      endDrag
-    );
-
-    canvas.addEventListener(
-      "pointercancel",
-      endDrag
-    );
-
-    canvas.addEventListener(
-      "lostpointercapture",
-      endDrag
-    );
+    // 不修改 Firebase 原始作品位置。
+    // 所有拖曳及活動皆為暫時互動。
   }
 
+  canvas.addEventListener(
+
+    "pointerup",
+
+    endDrag
+
+  );
+
+  canvas.addEventListener(
+
+    "pointercancel",
+
+    endDrag
+
+  );
+
+  canvas.addEventListener(
+
+    "lostpointercapture",
+
+    endDrag
+
+  );
+}
   // ==========================================
   // 13｜載入單一 Firebase 歷史作品
   // ==========================================
@@ -2146,7 +3245,12 @@
     objects.clear();
 
     loadingImages.clear();
+    // 清除目前棲地的暫時粒子
+// 不影響 Firebase 任何作品
 
+lifeParticles.length = 0;
+
+nextEncounterCheck = 0;
     currentHabitat = null;
 
     currentSoundId = "";
@@ -2251,7 +3355,7 @@ function requestScan() {
 
   window.MindspaceAnimalHabitat = {
 
-    version: "1.1.0",
+    version: "2.0.0",
 
     open,
 
@@ -2294,8 +3398,7 @@ function requestScan() {
     }
   };
 
-  console.info(
-    "[Mindspace] 動物共同棲地 V1 已載入"
-  );
-
+console.info(
+  "[Mindspace] 動物共同棲地 V2｜共同生命互動系統已載入"
+);
 })();

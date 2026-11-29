@@ -867,7 +867,30 @@
       "[Mindspace Fusion V2] 原始角色已恢復"
     );
   }
+  function completeFusion(fusionId) {
+  if (
+    !activeFusion ||
+    activeFusion.id !== fusionId
+  ) {
+    return false;
+  }
 
+  const state = activeFusion;
+
+  state.source.mindspaceFusionLocked = false;
+  state.target.mindspaceFusionLocked = false;
+
+  activeFusion = null;
+
+  fusion.clearPreview();
+
+  console.info(
+    "[Mindspace Fusion V5] 融合動畫成功結束",
+    fusionId
+  );
+
+  return true;
+}
   function finishAnimationTest() {
     cancelFusion(
       "✨ 融合動畫測試完成！"
@@ -922,7 +945,7 @@
   fusion.updateFusion = updateFusion;
   fusion.getVisualState = getVisualState;
   fusion.cancelFusion = cancelFusion;
-
+  fusion.completeFusion = completeFusion;
   fusion.isFusing = function() {
     return Boolean(activeFusion);
   };
@@ -1192,48 +1215,230 @@
 
       console.groupEnd();
 
-      // 第三階段只驗證分析
-      // 第四階段才生成真實融合圖片
+// ==========================================
+// Mindspace Fusion V4 + V5
+// 真實圖片生成與新生命誕生
+// ==========================================
 
-      const elapsed =
-        performance.now() - startedAt;
+if (
+  typeof window.checkMindspaceFusionSources
+    !== "function" ||
 
-      const remaining =
-        Math.max(0, 3500 - elapsed);
+  typeof window.createMindspaceFusionCharacter
+    !== "function"
+) {
+  throw new Error(
+    "找不到融合角色建立系統"
+  );
+}
 
-      if (remaining > 0) {
-        await new Promise(
-          resolve =>
-            setTimeout(
-              resolve,
-              remaining
-            )
-        );
+// 確認來源角色仍然存在，
+// 並確認原始作品已經完成雲端儲存。
+
+window.checkMindspaceFusionSources(detail);
+
+setMessage(
+  "✨ AI 正在創造新的積木生命！"
+);
+
+console.info(
+  "[Mindspace Fusion V4] 開始真實雙圖片生成",
+  {
+    fusionId: detail.id,
+
+    sourceId: detail.source.id,
+
+    targetId: detail.target.id,
+
+    analysisResponseId:
+      result.responseId,
+
+    generation:
+      result.generation
+  }
+);
+
+const imageStartedAt =
+  performance.now();
+
+const imageResult = await requestAI(
+  "generateCharacterFusionAI",
+
+  {
+    fusionId: detail.id,
+
+    source: detail.source,
+
+    target: detail.target,
+
+    analysis: result
+  },
+
+  300000
+);
+
+// 若等待期間離開世界，
+// 不套用已過期的 AI 回應。
+
+if (
+  !isCurrentRequest(detail.id)
+) {
+  return;
+}
+
+if (
+  !imageResult ||
+  imageResult.success !== true ||
+  imageResult.provider !== "OpenAI" ||
+  imageResult.fusionId !== detail.id ||
+  imageResult.sourceId !== detail.source.id ||
+  imageResult.targetId !== detail.target.id ||
+  imageResult.analysisResponseId !==
+    result.responseId ||
+  typeof imageResult.image !== "string" ||
+  !imageResult.image.startsWith(
+    "data:image/png;base64,"
+  )
+) {
+  throw new Error(
+    "未取得有效的 OpenAI 融合圖片"
+  );
+}
+
+if (
+  !sourceImagesUnchanged(detail)
+) {
+  throw new Error(
+    "融合期間來源角色圖片已改變"
+  );
+}
+
+console.group(
+  "[Mindspace Fusion V4] 真實圖片生成成功"
+);
+
+console.log(
+  "OpenAI 圖片模型：",
+  imageResult.model
+);
+
+console.log(
+  "OpenAI Request ID：",
+  imageResult.requestId
+);
+
+console.log(
+  "圖片生成時間：",
+  Math.round(
+    performance.now() - imageStartedAt
+  ) + "ms"
+);
+
+console.log(
+  "融合角色名稱：",
+  imageResult.fusion.name
+);
+
+console.log(
+  "融合世代：",
+  imageResult.generation
+);
+
+console.groupEnd();
+
+setMessage(
+  "✨ 新生命即將誕生！"
+);
+
+// 圖片解碼及透明背景驗證。
+// 成功後才會移除原始角色。
+
+const newCharacter =
+  await window.createMindspaceFusionCharacter(
+    detail,
+    imageResult
+  );
+
+// 成功結束融合動畫。
+// 不再呼叫 cancelFusion 恢復原始角色。
+
+fusion.completeFusion(detail.id);
+
+setMessage(
+  "✨ " +
+  newCharacter.name +
+  " 誕生了！"
+);
+
+fusion.lastGeneratedResult = {
+  id: newCharacter.id,
+
+  name: newCharacter.name,
+
+  generation:
+    newCharacter.fusionGeneration,
+
+  provider:
+    imageResult.provider,
+
+  model:
+    imageResult.model,
+
+  requestId:
+    imageResult.requestId,
+
+  analysisResponseId:
+    imageResult.analysisResponseId,
+
+  image:
+    newCharacter.originalPNG,
+
+  abilities:
+    newCharacter.abilities,
+
+  movement:
+    newCharacter.movement,
+
+  parentIds:
+    newCharacter.fusionParentIds
+};
+
+console.info(
+  "[Mindspace Fusion V5] 完整融合成功",
+  {
+    id: newCharacter.id,
+
+    name: newCharacter.name,
+
+    generation:
+      newCharacter.fusionGeneration,
+
+    totalTimeMs:
+      Math.round(
+        performance.now() - startedAt
+      )
+  }
+);
+
+window.dispatchEvent(
+  new CustomEvent(
+    "mindspace:fusion-completed",
+    {
+      detail: {
+        id: newCharacter.id,
+
+        name: newCharacter.name,
+
+        generation:
+          newCharacter.fusionGeneration,
+
+        parentIds:
+          newCharacter.fusionParentIds
       }
+    }
+  )
+);
 
-      if (
-        !isCurrentRequest(detail.id)
-      ) {
-        return;
-      }
-
-      fusion.cancelFusion(
-        "✨ AI 發現了新的想像！"
-      );
-
-      setMessage(
-        "✨ AI 融合構想：" +
-        result.fusion.name
-      );
-
-      window.dispatchEvent(
-        new CustomEvent(
-          "mindspace:fusion-analysis-completed",
-          {
-            detail: result
-          }
-        )
-      );
 
     } catch (error) {
       if (
@@ -1245,7 +1450,7 @@
       }
 
       console.error(
-        "[Mindspace Fusion V3] 分析失敗",
+      "[Mindspace Fusion V5] 融合失敗"
         error
       );
 
@@ -1266,8 +1471,11 @@
   );
 
   fusion.analysisV3 = true;
+fusion.version = "5.0.0";
 
-  fusion.version = "3.0.0";
+fusion.getLastGeneratedResult = function() {
+  return fusion.lastGeneratedResult || null;
+};
 
   fusion.getLastAnalysis = function() {
     return lastAnalysis;

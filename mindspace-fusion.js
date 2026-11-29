@@ -1489,3 +1489,163 @@ fusion.getLastGeneratedResult = function() {
     "[Mindspace Fusion V3] 真實 AI 分析模組已載入"
   );
 })();
+
+
+/* ==========================================
+   Mindspace Fusion Sound V1
+   融合等待音效循環播放
+========================================== */
+
+(() => {
+  "use strict";
+
+  if (window.MindspaceFusionSound) return;
+
+  const fusion = window.MindspaceFusion;
+
+  if (!fusion) return;
+
+  // 音效檔案路徑
+  const audio = new Audio(
+    "./sounds/fusion-loop.mp3"
+  );
+
+  // 循環播放
+  audio.loop = true;
+
+  // 預先載入
+  audio.preload = "auto";
+
+  // 音量 35%
+  audio.volume = 0.35;
+
+  let activeFusionId = null;
+  let monitorTimer = null;
+
+  // 停止音效
+  function stopSound() {
+
+    audio.pause();
+
+    try {
+      audio.currentTime = 0;
+    } catch (error) {}
+
+    activeFusionId = null;
+
+    if (monitorTimer !== null) {
+      clearInterval(monitorTimer);
+      monitorTimer = null;
+    }
+  }
+
+  // 開始播放音效
+  function startSound(fusionId) {
+
+    stopSound();
+
+    activeFusionId = fusionId;
+
+    audio.play().catch(error => {
+      console.warn(
+        "[Fusion Sound] 播放失敗",
+        error
+      );
+    });
+
+    // 確認融合是否仍在進行
+    monitorTimer = setInterval(() => {
+
+      const state =
+        fusion.getFusionState?.();
+
+      if (
+        !fusion.isFusing?.() ||
+        !state ||
+        state.id !== activeFusionId
+      ) {
+        stopSound();
+      }
+
+    }, 100);
+
+    console.info(
+      "[Fusion Sound] 開始循環播放"
+    );
+  }
+
+  // 角色碰撞時開始播放
+  window.addEventListener(
+    "mindspace:fusion-requested",
+    event => {
+
+      const state =
+        fusion.getFusionState?.();
+
+      if (
+        !state ||
+        state.id !== event.detail?.id
+      ) {
+        return;
+      }
+
+      startSound(state.id);
+
+    }
+  );
+
+  // 融合成功時停止播放
+  window.addEventListener(
+    "mindspace:fusion-completed",
+    stopSound
+  );
+
+  // 切換世界時停止播放
+  window.addEventListener(
+    "mindspace:mode-change",
+    stopSound
+  );
+
+  // 離開網頁時停止播放
+  window.addEventListener(
+    "pagehide",
+    stopSound
+  );
+
+  // 音效載入錯誤
+  audio.addEventListener("error", () => {
+    console.warn(
+      "[Fusion Sound] 音效載入失敗",
+      audio.src
+    );
+  });
+
+  // 音效測試功能
+  window.MindspaceFusionSound = {
+
+    test() {
+      stopSound();
+      audio.play().catch(console.warn);
+    },
+
+    stop: stopSound,
+
+    setVolume(value) {
+
+      const volume = Number(value);
+
+      if (Number.isFinite(volume)) {
+        audio.volume = Math.max(
+          0,
+          Math.min(1, volume)
+        );
+      }
+    }
+
+  };
+
+  console.info(
+    "[Fusion Sound] 循環音效系統已載入"
+  );
+
+})();

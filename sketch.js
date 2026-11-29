@@ -117,6 +117,7 @@ function setup() {
   window.updateMindspaceCount?.(0);
 }
 
+
 function draw() {
   worldTime += min(deltaTime, 100) / 1000;
 
@@ -132,6 +133,9 @@ function draw() {
 
   drawEffects();
   drawSelectionIndicator();
+
+  // Mindspace｜融合碰撞提示
+  window.MindspaceFusion?.drawPreview();
 }
 
 /* =====================================
@@ -1657,6 +1661,7 @@ function isMindspaceDeleteEdge(x, y) {
 }
 
 // 拖曳積木
+
 function mouseDragged() {
   if (!dragging) return;
 
@@ -1664,28 +1669,55 @@ function mouseDragged() {
   dragging.baseY = mouseY - dragDY;
   dragging.y = dragging.baseY;
 
+  const movedDistance = Math.hypot(
+    mouseX - mindspaceDragStartX,
+    mouseY - mindspaceDragStartY
+  );
+
+  // 保留原本邊界移除功能
+  if (
+    isMindspaceDeleteEdge(
+      mouseX,
+      mouseY
+    )
+  ) {
+    window.MindspaceFusion?.clearPreview();
+  } else {
+    // 只有玩家拖曳才進行融合偵測
+    window.MindspaceFusion?.preview(
+      dragging,
+      movedDistance
+    );
+  }
+
   return false;
 }
 
 // 放開積木
+
 function mouseReleased() {
-  if (!dragging) return;
+  if (!dragging) {
+    window.MindspaceFusion?.clearPreview();
+    return;
+  }
 
   const item = dragging;
   const itemId = item.id;
 
-  // 只有真正移動過積木，才允許邊界移除
-const movedDistance = Math.hypot(
-  mouseX - mindspaceDragStartX,
-  mouseY - mindspaceDragStartY
-);
+  const movedDistance = Math.hypot(
+    mouseX - mindspaceDragStartX,
+    mouseY - mindspaceDragStartY
+  );
 
   const atEdge = isMindspaceDeleteEdge(
     mouseX,
     mouseY
   );
 
+  // 原本的邊界移除功能
   if (atEdge && movedDistance > 10) {
+    window.MindspaceFusion?.clearPreview();
+
     window.removeMindspaceCreation(itemId);
 
     const bubble = document.getElementById(
@@ -1703,8 +1735,19 @@ const movedDistance = Math.hypot(
   item.baseY = item.y;
   dragging = null;
 
+  // 玩家放開角色時確認碰撞
+  if (!atEdge) {
+    window.MindspaceFusion?.release(
+      item,
+      movedDistance
+    );
+  } else {
+    window.MindspaceFusion?.clearPreview();
+  }
+
   return false;
 }
+
  
 /* =====================================
    15｜清空世界

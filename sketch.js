@@ -5742,3 +5742,725 @@ state.description = "";
     "[Mindspace Fusion V2] 角色動畫控制已整合"
   );
 })();
+
+
+/* ==========================================
+   Mindspace Fusion V5
+   新生命誕生與世界角色替換
+========================================== */
+
+(() => {
+  "use strict";
+
+  if (window.createMindspaceFusionCharacter) {
+    return;
+  }
+
+  function loadFusionImage(dataURL) {
+    return new Promise((resolve, reject) => {
+      loadImage(
+        dataURL,
+
+        img => resolve(img),
+
+        () => reject(
+          new Error(
+            "無法載入 AI 融合圖片"
+          )
+        )
+      );
+    });
+  }
+
+  /*
+   * 檢查圖片是否真的具有透明背景，
+   * 並裁切多餘透明區域。
+   */
+
+  async function prepareFusionPNG(dataURL) {
+    const img = new Image();
+
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+
+      img.onerror = () => reject(
+        new Error("融合圖片解碼失敗")
+      );
+
+      img.src = dataURL;
+    });
+
+    const canvas =
+      document.createElement("canvas");
+
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+
+    const ctx = canvas.getContext(
+      "2d",
+      { willReadFrequently: true }
+    );
+
+    ctx.drawImage(img, 0, 0);
+
+    const pixels = ctx.getImageData(
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    ).data;
+
+    let minX = canvas.width;
+    let minY = canvas.height;
+
+    let maxX = -1;
+    let maxY = -1;
+
+    let transparentCount = 0;
+    let visibleCount = 0;
+
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        const index =
+          (y * canvas.width + x) * 4;
+
+        const alpha = pixels[index + 3];
+
+        if (alpha <= 10) {
+          transparentCount++;
+        }
+
+        if (alpha > 20) {
+          visibleCount++;
+
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+      }
+    }
+
+    if (!visibleCount || maxX < minX) {
+      throw new Error(
+        "AI 回傳空白融合圖片"
+      );
+    }
+
+    const totalPixels =
+      canvas.width * canvas.height;
+
+    if (
+      transparentCount / totalPixels < 0.01
+    ) {
+      throw new Error(
+        "AI 融合圖片沒有有效透明背景"
+      );
+    }
+
+    const padding = 12;
+
+    const cropX =
+      Math.max(0, minX - padding);
+
+    const cropY =
+      Math.max(0, minY - padding);
+
+    const cropRight =
+      Math.min(
+        canvas.width,
+        maxX + padding + 1
+      );
+
+    const cropBottom =
+      Math.min(
+        canvas.height,
+        maxY + padding + 1
+      );
+
+    const cropWidth =
+      cropRight - cropX;
+
+    const cropHeight =
+      cropBottom - cropY;
+
+    const cropped =
+      document.createElement("canvas");
+
+    cropped.width = cropWidth;
+    cropped.height = cropHeight;
+
+    cropped.getContext("2d").drawImage(
+      canvas,
+
+      cropX,
+      cropY,
+      cropWidth,
+      cropHeight,
+
+      0,
+      0,
+      cropWidth,
+      cropHeight
+    );
+
+    return cropped.toDataURL("image/png");
+  }
+
+  function findCreation(id) {
+    return creations.find(
+      item => item.id === id
+    );
+  }
+
+  function hasPersistentOriginal(item) {
+    return Boolean(
+      item.mindspaceIsFusion === true ||
+      (
+        item.cloudAssetId &&
+        item.cloudImagePath
+      )
+    );
+  }
+
+  function checkSources(detail) {
+    const state =
+      window.MindspaceFusion
+        ?.getFusionState?.();
+
+    if (!state || state.id !== detail.id) {
+      throw new Error(
+        "本次融合已經取消"
+      );
+    }
+
+    const source =
+      findCreation(detail.source.id);
+
+    const target =
+      findCreation(detail.target.id);
+
+    if (
+      !source ||
+      !target ||
+      source === target
+    ) {
+      throw new Error(
+        "來源角色已不存在"
+      );
+    }
+
+    if (
+      !source.mindspaceFusionLocked ||
+      !target.mindspaceFusionLocked
+    ) {
+      throw new Error(
+        "來源角色已解除融合鎖定"
+      );
+    }
+
+    if (
+      !hasPersistentOriginal(source) ||
+      !hasPersistentOriginal(target)
+    ) {
+      throw new Error(
+        "原始作品尚未完成雲端儲存，請稍後再融合"
+      );
+    }
+
+    const sourcePNG =
+      source.mindspaceCurrentPNG ||
+      source.originalPNG;
+
+    const targetPNG =
+      target.mindspaceCurrentPNG ||
+      target.originalPNG;
+
+    if (
+      sourcePNG !== detail.source.image ||
+      targetPNG !== detail.target.image
+    ) {
+      throw new Error(
+        "融合期間來源角色已改變"
+      );
+    }
+
+    return { source, target };
+  }
+
+  window.checkMindspaceFusionSources =
+    checkSources;
+
+  window.createMindspaceFusionCharacter =
+    async function(detail, result) {
+
+      if (
+        !result ||
+        result.success !== true ||
+        result.provider !== "OpenAI" ||
+        result.fusionId !== detail.id ||
+        result.sourceId !== detail.source.id ||
+        result.targetId !== detail.target.id ||
+        !result.fusion ||
+        !result.fusion.character ||
+        typeof result.image !== "string" ||
+        !result.image.startsWith(
+          "data:image/png;base64,"
+        )
+      ) {
+        throw new Error(
+          "融合圖片回應不完整"
+        );
+      }
+
+      checkSources(detail);
+
+      /*
+       * 先完成透明 PNG 驗證、
+       * 裁切及 p5.js 圖片載入。
+       * 此時兩個來源角色仍然存在。
+       */
+
+      const png =
+        await prepareFusionPNG(result.image);
+
+      const img =
+        await loadFusionImage(png);
+
+      // 非同步處理後再次確認來源狀態。
+      const { source, target } =
+        checkSources(detail);
+
+      const isPortrait = height > width;
+
+      const maxSize = isPortrait
+        ? min(
+            width * .23,
+            height * .20,
+            230
+          )
+        : min(
+            width * .30,
+            height * .40,
+            280
+          );
+
+      const imageScale = min(
+        maxSize / img.width,
+        maxSize / img.height
+      );
+
+      const w = img.width * imageScale;
+      const h = img.height * imageScale;
+
+      const centerX = constrain(
+        detail.position.x,
+        w / 2,
+        max(w / 2, width - w / 2)
+      );
+
+      const centerY = constrain(
+        detail.position.y,
+        h / 2,
+        max(h / 2, height - h / 2)
+      );
+
+      const design = result.fusion;
+
+      /*
+       * 使用與原本 addMindspaceCreation
+       * 相容的角色資料結構。
+       */
+
+      const item = {
+        id: crypto.randomUUID(),
+
+        img: img,
+
+        x: centerX,
+        y: centerY,
+        baseY: centerY,
+
+        w: w,
+        h: h,
+
+        vx: random(-.6, .6),
+
+        phase: random(TWO_PI),
+
+        floatRange: random(5, 13),
+
+        kind: "character",
+
+        name: String(
+          design.name || "融合生命"
+        ),
+
+        identity: String(
+          design.identity ||
+          design.name ||
+          "融合生命"
+        ),
+
+        description: String(
+          design.description || ""
+        ),
+
+        personality: "",
+
+        movement: "float",
+
+        speed: 1,
+
+        energy: .5,
+
+        interaction: "",
+
+        abilities: [],
+
+        worldType: null,
+
+        worldZoneId: null,
+
+        environmentData: null,
+
+        rotation: random(-.04, .04),
+
+        directionTimer: 0,
+
+        childAction: null,
+
+        visualEffects: [],
+
+        originalPNG: png,
+
+        mindspaceCurrentPNG: png,
+
+        // 融合角色專屬標記
+        mindspaceIsFusion: true,
+
+        mindspaceFusionLocked: false,
+
+        mindspaceSkipCloudSave: true,
+
+        fusionGeneration:
+          Math.max(
+            Number(source.fusionGeneration) || 0,
+            Number(target.fusionGeneration) || 0
+          ) + 1,
+
+        fusionParentIds: [
+          source.id,
+          target.id
+        ],
+
+        fusionParentNames: [
+          source.name || source.identity || "",
+          target.name || target.identity || ""
+        ],
+
+        fusionAnalysisResponseId:
+          result.analysisResponseId || "",
+
+        fusionImageRequestId:
+          result.requestId || "",
+
+        fusionProvider: "OpenAI",
+
+        fusionCreatedAt: Date.now(),
+
+        fusionDesign: design,
+
+        fusionBirthStartedAt:
+          performance.now()
+      };
+
+      /*
+       * 直接套用角色行為。
+       * 不呼叫 applyMindspaceClassification，
+       * 避免觸發素材庫自動儲存。
+       */
+
+      applyCharacterData(
+        item,
+        design.character
+      );
+
+      // 確保角色從碰撞中心誕生。
+      item.x = centerX;
+      item.y = centerY;
+      item.baseY = centerY;
+
+      /*
+       * 保存目前世界資料，
+       * 如果提交過程失敗可以復原。
+       */
+
+      const oldCreations =
+        creations.slice();
+
+      const oldEnvironments =
+        environments.slice();
+
+      const oldWorldZones =
+        worldZones.slice();
+
+      const oldSelectedId =
+        selectedCreationId;
+
+      const oldDragging = dragging;
+
+      try {
+        /*
+         * 到這裡才真正移除來源角色。
+         * 僅操作前端世界陣列。
+         * 完全不呼叫 Firebase 刪除功能。
+         */
+
+        const parentIds = new Set([
+          source.id,
+          target.id
+        ]);
+
+        for (
+          let i = creations.length - 1;
+          i >= 0;
+          i--
+        ) {
+          if (
+            parentIds.has(creations[i].id)
+          ) {
+            creations.splice(i, 1);
+          }
+        }
+
+        for (
+          let i = environments.length - 1;
+          i >= 0;
+          i--
+        ) {
+          if (
+            parentIds.has(environments[i].id)
+          ) {
+            environments.splice(i, 1);
+          }
+        }
+
+        for (
+          let i = worldZones.length - 1;
+          i >= 0;
+          i--
+        ) {
+          if (
+            parentIds.has(worldZones[i].id)
+          ) {
+            worldZones.splice(i, 1);
+          }
+        }
+
+        if (
+          dragging &&
+          parentIds.has(dragging.id)
+        ) {
+          dragging = null;
+        }
+
+        creations.push(item);
+
+      } catch (error) {
+        creations.splice(
+          0,
+          creations.length,
+          ...oldCreations
+        );
+
+        environments.splice(
+          0,
+          environments.length,
+          ...oldEnvironments
+        );
+
+        worldZones.splice(
+          0,
+          worldZones.length,
+          ...oldWorldZones
+        );
+
+        selectedCreationId =
+          oldSelectedId;
+
+        window.mindspaceSelectedId =
+          oldSelectedId;
+
+        dragging = oldDragging;
+
+        throw error;
+      }
+
+      /*
+       * 世界資料提交成功後，
+       * 再更新 UI 與誕生特效。
+       */
+
+      try {
+        window.selectMindspaceCreation(
+          item.id
+        );
+
+        window.updateMindspaceCount?.(
+          creations.length
+        );
+
+        startEnvironmentEffect(
+          "sparkle",
+          centerX,
+          centerY
+        );
+
+      } catch (error) {
+        console.warn(
+          "[Mindspace Fusion V5] UI 更新警告",
+          error
+        );
+      }
+
+      console.info(
+        "[Mindspace Fusion V5] 新生命誕生",
+        {
+          id: item.id,
+          name: item.name,
+          generation: item.fusionGeneration,
+          movement: item.movement,
+          abilities: item.abilities
+        }
+      );
+
+      return item;
+    };
+
+
+  /* ==========================================
+     新生命誕生動畫
+  ========================================== */
+
+  const previousDrawCreation =
+    drawCreation;
+
+  drawCreation = function(item) {
+    if (
+      !item.mindspaceIsFusion ||
+      !item.fusionBirthStartedAt
+    ) {
+      return previousDrawCreation.apply(
+        this,
+        arguments
+      );
+    }
+
+    const elapsed =
+      performance.now() -
+      item.fusionBirthStartedAt;
+
+    const duration = 1800;
+
+    if (elapsed >= duration) {
+      item.fusionBirthStartedAt = null;
+
+      return previousDrawCreation.apply(
+        this,
+        arguments
+      );
+    }
+
+    const progress = Math.max(
+      0,
+      Math.min(1, elapsed / duration)
+    );
+
+    const eased =
+      1 - Math.pow(1 - progress, 3);
+
+    const birthScale =
+      .25 + eased * .75;
+
+    push();
+
+    drawingContext.save();
+
+    try {
+      drawingContext.globalAlpha =
+        eased;
+
+      translate(item.x, item.y);
+
+      scale(birthScale);
+
+      translate(-item.x, -item.y);
+
+      previousDrawCreation.apply(
+        this,
+        arguments
+      );
+
+    } finally {
+      drawingContext.restore();
+
+      pop();
+    }
+
+    push();
+
+    noFill();
+
+    stroke(
+      255,
+      225,
+      120,
+      220 * (1 - progress)
+    );
+
+    strokeWeight(3);
+
+    const radius =
+      Math.max(item.w, item.h) *
+      (.4 + progress * .65);
+
+    circle(
+      item.x,
+      item.y,
+      radius * 2
+    );
+
+    noStroke();
+
+    for (let i = 0; i < 28; i++) {
+      const angle =
+        i * TWO_PI / 28;
+
+      const distance =
+        20 + progress * 130;
+
+      fill(
+        255,
+        220 + i % 3 * 10,
+        140 + i % 4 * 20,
+        230 * (1 - progress)
+      );
+
+      circle(
+        item.x + cos(angle) * distance,
+
+        item.y + sin(angle) * distance,
+
+        4 + (i % 4) * 2
+      );
+    }
+
+    pop();
+  };
+
+  console.info(
+    "[Mindspace Fusion V5] 新生命誕生系統已載入"
+  );
+})();

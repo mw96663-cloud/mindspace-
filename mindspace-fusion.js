@@ -554,7 +554,7 @@
 
       phase: "approach",
 
-      testMode: true
+      testMode: false
     };
 
     fusion.clearPreview();
@@ -941,5 +941,343 @@
 
   console.info(
     "[Mindspace Fusion V2] 融合動畫系統已載入"
+  );
+})();
+
+
+/* ==========================================
+   Mindspace Fusion V3
+   真實 OpenAI 雙角色分析
+========================================== */
+
+(() => {
+  "use strict";
+
+  const fusion = window.MindspaceFusion;
+
+  if (
+    !fusion ||
+    !fusion.animationV2 ||
+    fusion.analysisV3
+  ) {
+    return;
+  }
+
+  let activeRequest = null;
+  let lastAnalysis = null;
+
+  function setMessage(message) {
+    const bubble =
+      document.getElementById(
+        "speechBubble"
+      );
+
+    if (bubble) {
+      bubble.textContent = message;
+    }
+  }
+
+  function isCurrentRequest(id) {
+    const state =
+      fusion.getFusionState();
+
+    return Boolean(
+      activeRequest === id &&
+      state &&
+      state.id === id
+    );
+  }
+
+  function findItem(id) {
+    return (
+      window.mindspaceCreations || []
+    ).find(item => item.id === id);
+  }
+
+  function sourceImagesUnchanged(detail) {
+    const source =
+      findItem(detail.source.id);
+
+    const target =
+      findItem(detail.target.id);
+
+    if (!source || !target) {
+      return false;
+    }
+
+    const sourceImage =
+      source.mindspaceCurrentPNG ||
+      source.originalPNG;
+
+    const targetImage =
+      target.mindspaceCurrentPNG ||
+      target.originalPNG;
+
+    return (
+      sourceImage === detail.source.image &&
+      targetImage === detail.target.image
+    );
+  }
+
+  function validateResult(result, detail) {
+    if (
+      !result ||
+      result.success !== true ||
+      result.provider !== "OpenAI" ||
+      !result.responseId
+    ) {
+      throw new Error(
+        "未取得有效的 OpenAI 分析結果"
+      );
+    }
+
+    if (
+      result.fusionId !== detail.id ||
+      result.sourceId !== detail.source.id ||
+      result.targetId !== detail.target.id
+    ) {
+      throw new Error(
+        "AI 回應與本次融合不符"
+      );
+    }
+
+    if (
+      !result.sourceAnalysis ||
+      !result.targetAnalysis ||
+      !result.fusion ||
+      !result.fusion.character ||
+      !result.imagePrompt
+    ) {
+      throw new Error(
+        "AI 融合分析資料不完整"
+      );
+    }
+  }
+
+  async function analyzeFusion(detail) {
+    if (!detail || !detail.id) {
+      return;
+    }
+
+    if (activeRequest) {
+      return;
+    }
+
+    const state =
+      fusion.getFusionState();
+
+    if (
+      !state ||
+      state.id !== detail.id
+    ) {
+      return;
+    }
+
+    activeRequest = detail.id;
+    lastAnalysis = null;
+
+    const startedAt =
+      performance.now();
+
+    try {
+      if (
+        typeof requestAI !== "function"
+      ) {
+        throw new Error(
+          "找不到 Mindspace AI Bridge"
+        );
+      }
+
+      setMessage(
+        "✨ AI 正在探索兩個積木生命！"
+      );
+
+      console.info(
+        "[Mindspace Fusion V3] 開始真實 AI 分析",
+        {
+          fusionId: detail.id,
+
+          sourceId:
+            detail.source.id,
+
+          targetId:
+            detail.target.id,
+
+          sourceImageLength:
+            detail.source.image.length,
+
+          targetImageLength:
+            detail.target.image.length
+        }
+      );
+
+      const result = await requestAI(
+        "analyzeCharacterFusionAI",
+
+        {
+          fusionId: detail.id,
+
+          source: detail.source,
+
+          target: detail.target
+        },
+
+        120000
+      );
+
+      // 若已離開世界，不套用舊回應
+      if (
+        !isCurrentRequest(detail.id)
+      ) {
+        return;
+      }
+
+      validateResult(result, detail);
+
+      if (
+        !sourceImagesUnchanged(detail)
+      ) {
+        throw new Error(
+          "融合期間來源角色圖片已改變，請重新融合"
+        );
+      }
+
+      lastAnalysis = result;
+
+      console.group(
+        "[Mindspace Fusion V3] OpenAI 分析成功"
+      );
+
+      console.log(
+        "OpenAI Response ID：",
+        result.responseId
+      );
+
+      console.log(
+        "使用模型：",
+        result.model
+      );
+
+      console.log(
+        "角色 A 外觀：",
+        result.sourceAnalysis
+      );
+
+      console.log(
+        "角色 B 外觀：",
+        result.targetAnalysis
+      );
+
+      console.log(
+        "新生命設計：",
+        result.fusion
+      );
+
+      console.log(
+        "圖片生成提示詞：",
+        result.imagePrompt
+      );
+
+      console.log(
+        "融合世代：",
+        result.generation
+      );
+
+      console.log(
+        "總等待時間：",
+        Math.round(
+          performance.now() - startedAt
+        ) + "ms"
+      );
+
+      console.groupEnd();
+
+      // 第三階段只驗證分析
+      // 第四階段才生成真實融合圖片
+
+      const elapsed =
+        performance.now() - startedAt;
+
+      const remaining =
+        Math.max(0, 3500 - elapsed);
+
+      if (remaining > 0) {
+        await new Promise(
+          resolve =>
+            setTimeout(
+              resolve,
+              remaining
+            )
+        );
+      }
+
+      if (
+        !isCurrentRequest(detail.id)
+      ) {
+        return;
+      }
+
+      fusion.cancelFusion(
+        "✨ AI 發現了新的想像！"
+      );
+
+      setMessage(
+        "✨ AI 融合構想：" +
+        result.fusion.name
+      );
+
+      window.dispatchEvent(
+        new CustomEvent(
+          "mindspace:fusion-analysis-completed",
+          {
+            detail: result
+          }
+        )
+      );
+
+    } catch (error) {
+      if (
+        isCurrentRequest(detail.id)
+      ) {
+        fusion.cancelFusion(
+          "這次融合沒有成功，請再試一次！"
+        );
+      }
+
+      console.error(
+        "[Mindspace Fusion V3] 分析失敗",
+        error
+      );
+
+    } finally {
+      if (
+        activeRequest === detail.id
+      ) {
+        activeRequest = null;
+      }
+    }
+  }
+
+  window.addEventListener(
+    "mindspace:fusion-requested",
+    event => {
+      analyzeFusion(event.detail);
+    }
+  );
+
+  fusion.analysisV3 = true;
+
+  fusion.version = "3.0.0";
+
+  fusion.getLastAnalysis = function() {
+    return lastAnalysis;
+  };
+
+  fusion.isAnalyzing = function() {
+    return Boolean(activeRequest);
+  };
+
+  console.info(
+    "[Mindspace Fusion V3] 真實 AI 分析模組已載入"
   );
 })();

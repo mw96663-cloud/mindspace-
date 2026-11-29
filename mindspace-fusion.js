@@ -417,3 +417,529 @@
   );
 })();
 
+
+/* ==========================================
+   Mindspace Fusion V2
+   融合動畫與角色鎖定
+========================================== */
+
+(() => {
+  "use strict";
+
+  const fusion = window.MindspaceFusion;
+
+  if (!fusion || fusion.animationV2) return;
+
+  const CONFIG = {
+    approachDuration: 1500,
+    minimumDuration: 3500,
+
+    // 第二階段動畫測試時間
+    // 第三階段將改由真實 AI 回應控制
+    testDuration: 8000,
+
+    particleCount: 64
+  };
+
+  const COLORS = [
+    "#FFE082",
+    "#FFF4C2",
+    "#FF9EB5",
+    "#A6DFFF",
+    "#C6B4FF",
+    "#A8E6CF"
+  ];
+
+  let activeFusion = null;
+
+  const originalDrawPreview =
+    fusion.drawPreview;
+
+  const originalRelease =
+    fusion.release;
+
+  function getItems() {
+    return window.mindspaceCreations || [];
+  }
+
+  function findItem(id) {
+    return getItems().find(
+      item => item.id === id
+    );
+  }
+
+  function setMessage(message) {
+    const bubble =
+      document.getElementById("speechBubble");
+
+    if (bubble) {
+      bubble.textContent = message;
+    }
+  }
+
+  function snapshot(item) {
+    return {
+      x: item.x,
+      y: item.y,
+      baseY: item.baseY,
+      rotation: item.rotation
+    };
+  }
+
+  function restoreItem(item, state) {
+    if (!item || !state) return;
+
+    item.x = state.x;
+    item.y = state.y;
+    item.baseY = state.baseY;
+    item.rotation = state.rotation;
+
+    item.mindspaceFusionLocked = false;
+  }
+
+  function createParticles() {
+    return Array.from(
+      { length: CONFIG.particleCount },
+      (_, i) => ({
+        angle: Math.random() * Math.PI * 2,
+        radius: 30 + Math.random() * 100,
+        speed: .6 + Math.random() * 1.8,
+        size: 3 + Math.random() * 7,
+        phase: Math.random() * Math.PI * 2,
+        color: COLORS[i % COLORS.length]
+      })
+    );
+  }
+
+  function startFusion(detail) {
+    if (activeFusion) return false;
+
+    const source = findItem(detail.source.id);
+    const target = findItem(detail.target.id);
+
+    if (
+      !source ||
+      !target ||
+      source === target ||
+      source.mindspaceFusionLocked ||
+      target.mindspaceFusionLocked
+    ) {
+      return false;
+    }
+
+    const sourceState = snapshot(source);
+    const targetState = snapshot(target);
+
+    source.mindspaceFusionLocked = true;
+    target.mindspaceFusionLocked = true;
+
+    activeFusion = {
+      id: detail.id,
+
+      source,
+      target,
+
+      sourceState,
+      targetState,
+
+      centerX:
+        (source.x + target.x) / 2,
+
+      centerY:
+        (source.y + target.y) / 2,
+
+      startedAt: performance.now(),
+
+      particles: createParticles(),
+
+      phase: "approach",
+
+      testMode: true
+    };
+
+    fusion.clearPreview();
+
+    setMessage(
+      "✨ 兩個想像正在融合！"
+    );
+
+    console.info(
+      "[Mindspace Fusion V2] 開始融合動畫測試",
+      detail.id
+    );
+
+    return true;
+  }
+
+  function easeInOut(t) {
+    return t < .5
+      ? 2 * t * t
+      : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  }
+
+  function clamp(value, min, max) {
+    return Math.max(
+      min,
+      Math.min(max, value)
+    );
+  }
+
+  function updateFusion() {
+    if (!activeFusion) return;
+
+    const state = activeFusion;
+
+    if (
+      !getItems().includes(state.source) ||
+      !getItems().includes(state.target)
+    ) {
+      cancelFusion(
+        "融合角色已離開世界"
+      );
+
+      return;
+    }
+
+    const elapsed =
+      performance.now() - state.startedAt;
+
+    const progress = clamp(
+      elapsed / CONFIG.approachDuration,
+      0,
+      1
+    );
+
+    const eased = easeInOut(progress);
+
+    state.source.x =
+      state.sourceState.x +
+      (state.centerX - state.sourceState.x)
+      * eased;
+
+    state.source.y =
+      state.sourceState.y +
+      (state.centerY - state.sourceState.y)
+      * eased;
+
+    state.target.x =
+      state.targetState.x +
+      (state.centerX - state.targetState.x)
+      * eased;
+
+    state.target.y =
+      state.targetState.y +
+      (state.centerY - state.targetState.y)
+      * eased;
+
+    state.source.baseY = state.source.y;
+    state.target.baseY = state.target.y;
+
+    state.phase =
+      progress < 1
+        ? "approach"
+        : "waiting";
+
+    if (
+      state.testMode &&
+      elapsed >= CONFIG.testDuration
+    ) {
+      finishAnimationTest();
+    }
+  }
+
+  function getVisualState(item) {
+    if (!activeFusion) return null;
+
+    if (
+      item !== activeFusion.source &&
+      item !== activeFusion.target
+    ) {
+      return null;
+    }
+
+    const elapsed =
+      performance.now() -
+      activeFusion.startedAt;
+
+    const progress = clamp(
+      elapsed / CONFIG.approachDuration,
+      0,
+      1
+    );
+
+    return {
+      scale: 1 - progress * .55,
+      alpha: 1 - progress,
+      hidden: progress >= 1
+    };
+  }
+
+  function drawEnergy() {
+    if (!activeFusion) return;
+
+    const state = activeFusion;
+
+    const elapsed =
+      performance.now() - state.startedAt;
+
+    const time = elapsed / 1000;
+
+    const x = state.centerX;
+    const y = state.centerY;
+
+    const progress = clamp(
+      elapsed / CONFIG.approachDuration,
+      0,
+      1
+    );
+
+    const pulse =
+      1 + Math.sin(time * 3) * .12;
+
+    const radius =
+      (20 + progress * 32) * pulse;
+
+    window.push();
+
+    window.noStroke();
+
+    // 外層柔光
+    for (let i = 12; i >= 1; i--) {
+      window.fill(
+        255,
+        224,
+        135,
+        5 + (12 - i) * 2
+      );
+
+      window.circle(
+        x,
+        y,
+        radius * 2 + i * 12
+      );
+    }
+
+    // 中央能量球
+    window.fill(
+      255,
+      241,
+      175,
+      210 * progress
+    );
+
+    window.circle(
+      x,
+      y,
+      radius * 1.5
+    );
+
+    window.fill(
+      255,
+      255,
+      245,
+      235 * progress
+    );
+
+    window.circle(
+      x,
+      y,
+      radius * .8
+    );
+
+    // 旋轉能量環
+    for (let i = 0; i < 3; i++) {
+      window.push();
+
+      window.translate(x, y);
+
+      window.rotate(
+        time * (.7 + i * .3) +
+        i * Math.PI / 3
+      );
+
+      window.noFill();
+
+      window.stroke(
+        255,
+        248,
+        195,
+        180
+      );
+
+      window.strokeWeight(2);
+
+      window.ellipse(
+        0,
+        0,
+        radius * 3,
+        radius * (1.1 + i * .2)
+      );
+
+      window.pop();
+    }
+
+    // 彩色融合粒子
+    for (const particle of state.particles) {
+      const angle =
+        particle.angle +
+        time * particle.speed;
+
+      const distance =
+        particle.radius *
+        (1 - progress * .35) +
+        Math.sin(
+          time * 2 + particle.phase
+        ) * 12;
+
+      const px =
+        x + Math.cos(angle) * distance;
+
+      const py =
+        y + Math.sin(angle) * distance;
+
+      window.noStroke();
+
+      window.fill(particle.color);
+
+      window.circle(
+        px,
+        py,
+        particle.size *
+        (
+          .75 +
+          Math.sin(
+            time * 3 + particle.phase
+          ) * .25
+        )
+      );
+    }
+
+    // 等待提示
+    if (state.phase === "waiting") {
+      window.noStroke();
+
+      window.fill(255, 255, 255, 220);
+
+      window.textAlign(
+        window.CENTER,
+        window.CENTER
+      );
+
+      window.textSize(14);
+
+      window.text(
+        "想像正在融合" +
+        ".".repeat(
+          Math.floor(time * 2) % 4
+        ),
+        x,
+        y + radius + 55
+      );
+    }
+
+    window.pop();
+  }
+
+  function cancelFusion(reason) {
+    if (!activeFusion) return;
+
+    const state = activeFusion;
+
+    restoreItem(
+      state.source,
+      state.sourceState
+    );
+
+    restoreItem(
+      state.target,
+      state.targetState
+    );
+
+    activeFusion = null;
+
+    fusion.clearPreview();
+
+    setMessage(
+      reason || "融合已取消"
+    );
+
+    console.info(
+      "[Mindspace Fusion V2] 原始角色已恢復"
+    );
+  }
+
+  function finishAnimationTest() {
+    cancelFusion(
+      "✨ 融合動畫測試完成！"
+    );
+
+    console.info(
+      "[Mindspace Fusion V2] 動畫測試完成，尚未呼叫 AI"
+    );
+  }
+
+  // 融合期間不接受新的融合事件
+  fusion.release = function(
+    source,
+    movedDistance
+  ) {
+    if (activeFusion) return false;
+
+    return originalRelease(
+      source,
+      movedDistance
+    );
+  };
+
+  // 保留第一階段碰撞提示
+  fusion.drawPreview = function() {
+    if (!activeFusion) {
+      originalDrawPreview();
+    }
+
+    drawEnergy();
+  };
+
+  window.addEventListener(
+    "mindspace:fusion-requested",
+    event => {
+      startFusion(event.detail);
+    }
+  );
+
+  window.addEventListener(
+    "mindspace:mode-change",
+    () => {
+      if (activeFusion) {
+        cancelFusion("已離開融合世界");
+      }
+    }
+  );
+
+  fusion.animationV2 = true;
+  fusion.version = "2.0.0";
+
+  fusion.updateFusion = updateFusion;
+  fusion.getVisualState = getVisualState;
+  fusion.cancelFusion = cancelFusion;
+
+  fusion.isFusing = function() {
+    return Boolean(activeFusion);
+  };
+
+  fusion.getFusionState = function() {
+    if (!activeFusion) return null;
+
+    return {
+      id: activeFusion.id,
+      sourceId: activeFusion.source.id,
+      targetId: activeFusion.target.id,
+      phase: activeFusion.phase,
+      testMode: activeFusion.testMode
+    };
+  };
+
+  console.info(
+    "[Mindspace Fusion V2] 融合動畫系統已載入"
+  );
+})();

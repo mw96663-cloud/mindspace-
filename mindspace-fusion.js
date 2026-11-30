@@ -1353,11 +1353,41 @@ setMessage(
 // 圖片解碼及透明背景驗證。
 // 成功後才會移除原始角色。
 
+
+// ==========================================
+// V7｜AI 生成成功後的能量聚合動畫
+// ==========================================
+
+if (
+  window.MindspaceFusionVisual
+    ?.collapseBeforeBirth
+) {
+
+  await window.MindspaceFusionVisual
+    .collapseBeforeBirth(detail.id);
+
+}
+
+// 確認等待期間沒有離開世界
+
+if (!isCurrentRequest(detail.id)) {
+
+  return;
+
+}
+
+// 再次確認原始角色狀態
+
+window.checkMindspaceFusionSources(detail);
+
+// 建立真正由 OpenAI 生成的新角色
+
 const newCharacter =
   await window.createMindspaceFusionCharacter(
     detail,
     imageResult
   );
+
 
 // 成功結束融合動畫。
 // 不再呼叫 cancelFusion 恢復原始角色。

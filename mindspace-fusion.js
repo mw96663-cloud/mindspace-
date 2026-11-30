@@ -674,7 +674,9 @@
     };
   }
 
+
   function drawEnergy() {
+
     if (!activeFusion) return;
 
     const state = activeFusion;
@@ -693,152 +695,493 @@
       1
     );
 
+    const eased =
+      progress * progress * (3 - 2 * progress);
+
+    // 柔和呼吸效果
+
     const pulse =
-      1 + Math.sin(time * 3) * .12;
+      1 + Math.sin(time * 2) * 0.045;
 
     const radius =
-      (20 + progress * 32) * pulse;
+      (20 + eased * 32) * pulse;
 
-    window.push();
+    const ctx = window.drawingContext;
 
-    window.noStroke();
+    if (!ctx) return;
 
-    // 外層柔光
-    for (let i = 12; i >= 1; i--) {
-      window.fill(
-        255,
-        224,
-        135,
-        5 + (12 - i) * 2
+    // 漸層柔光工具
+
+    function glow(gx, gy, r, stops) {
+
+      const gradient =
+        ctx.createRadialGradient(
+          gx, gy, 0,
+          gx, gy, r
+        );
+
+      for (const stop of stops) {
+
+        gradient.addColorStop(
+          stop[0],
+          stop[1]
+        );
+
+      }
+
+      ctx.fillStyle = gradient;
+
+      ctx.fillRect(
+        gx - r,
+        gy - r,
+        r * 2,
+        r * 2
       );
 
-      window.circle(
-        x,
-        y,
-        radius * 2 + i * 12
-      );
     }
 
-    // 中央能量球
-    window.fill(
-      255,
-      241,
-      175,
-      210 * progress
-    );
+    ctx.save();
 
-    window.circle(
-      x,
-      y,
-      radius * 1.5
-    );
+    try {
 
-    window.fill(
-      255,
-      255,
-      245,
-      235 * progress
-    );
+      /* ==================================
+         01｜外層金色柔光
+      ================================== */
 
-    window.circle(
-      x,
-      y,
-      radius * .8
-    );
+      ctx.globalAlpha =
+        0.35 + eased * 0.65;
 
-    // 旋轉能量環
-    for (let i = 0; i < 3; i++) {
-      window.push();
+      glow(x, y, radius * 3.1, [
 
-      window.translate(x, y);
+        [0, "rgba(255,225,155,0.42)"],
 
-      window.rotate(
-        time * (.7 + i * .3) +
-        i * Math.PI / 3
+        [0.25, "rgba(255,215,130,0.25)"],
+
+        [0.55, "rgba(255,205,110,0.10)"],
+
+        [1, "rgba(255,205,110,0)"]
+
+      ]);
+
+      /* ==================================
+         02｜第二層細緻光暈
+      ================================== */
+
+      glow(x, y, radius * 1.9, [
+
+        [0, "rgba(255,245,205,0.55)"],
+
+        [0.4, "rgba(255,230,165,0.32)"],
+
+        [0.75, "rgba(255,220,145,0.09)"],
+
+        [1, "rgba(255,220,145,0)"]
+
+      ]);
+
+      /* ==================================
+         03｜三層精緻旋轉能量環
+      ================================== */
+
+      for (let i = 0; i < 3; i++) {
+
+        ctx.save();
+
+        ctx.translate(x, y);
+
+        ctx.rotate(
+          time * (0.18 + i * 0.09) +
+          i * Math.PI / 3
+        );
+
+        const ringWidth =
+          radius * 1.5;
+
+        const ringHeight =
+          radius * (0.55 + i * 0.1);
+
+        const ringGradient =
+          ctx.createLinearGradient(
+            -ringWidth, 0,
+            ringWidth, 0
+          );
+
+        ringGradient.addColorStop(
+          0,
+          "rgba(255,220,150,0.08)"
+        );
+
+        ringGradient.addColorStop(
+          0.35,
+          "rgba(255,242,195,0.75)"
+        );
+
+        ringGradient.addColorStop(
+          0.65,
+          "rgba(255,255,245,0.95)"
+        );
+
+        ringGradient.addColorStop(
+          1,
+          "rgba(255,220,150,0.08)"
+        );
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+          0,
+          0,
+          ringWidth,
+          ringHeight,
+          0,
+          0,
+          Math.PI * 2
+        );
+
+        // 光環外層柔光
+
+        ctx.strokeStyle =
+          "rgba(255,225,155,0.15)";
+
+        ctx.lineWidth = 5;
+
+        ctx.stroke();
+
+        // 光環內層細線
+
+        ctx.strokeStyle =
+          ringGradient;
+
+        ctx.lineWidth = 1.1;
+
+        ctx.stroke();
+
+        ctx.restore();
+
+      }
+
+      /* ==================================
+         04｜中央金色能量球
+      ================================== */
+
+      ctx.globalAlpha = eased;
+
+      glow(x, y, radius * 1.15, [
+
+        [0, "rgba(255,255,255,1)"],
+
+        [0.28, "rgba(255,255,245,1)"],
+
+        [0.48, "rgba(255,248,215,0.98)"],
+
+        [0.65, "rgba(255,232,170,0.85)"],
+
+        [0.85, "rgba(255,210,125,0.30)"],
+
+        [1, "rgba(255,210,125,0)"]
+
+      ]);
+
+      // 能量球核心高光
+
+      glow(
+        x - radius * 0.08,
+        y - radius * 0.12,
+        radius * 0.48,
+        [
+
+          [0, "rgba(255,255,255,0.95)"],
+
+          [0.45, "rgba(255,255,255,0.55)"],
+
+          [1, "rgba(255,255,255,0)"]
+
+        ]
       );
 
-      window.noFill();
+      /* ==================================
+         05｜原始彩色融合粒子
+      ================================== */
 
-      window.stroke(
-        255,
-        248,
-        195,
-        180
-      );
+      for (
+        let i = 0;
+        i < state.particles.length;
+        i++
+      ) {
 
-      window.strokeWeight(2);
+        const particle =
+          state.particles[i];
 
-      window.ellipse(
-        0,
-        0,
-        radius * 3,
-        radius * (1.1 + i * .2)
-      );
+        // 降低旋轉速度
 
-      window.pop();
-    }
+        const angle =
+          particle.angle +
+          time * particle.speed * 0.55;
 
-    // 彩色融合粒子
-    for (const particle of state.particles) {
-      const angle =
-        particle.angle +
-        time * particle.speed;
+        const distance =
+          particle.radius *
+          (1 - eased * 0.12) +
 
-      const distance =
-        particle.radius *
-        (1 - progress * .35) +
-        Math.sin(
-          time * 2 + particle.phase
-        ) * 12;
-
-      const px =
-        x + Math.cos(angle) * distance;
-
-      const py =
-        y + Math.sin(angle) * distance;
-
-      window.noStroke();
-
-      window.fill(particle.color);
-
-      window.circle(
-        px,
-        py,
-        particle.size *
-        (
-          .75 +
           Math.sin(
-            time * 3 + particle.phase
-          ) * .25
-        )
-      );
+            time * 1.3 +
+            particle.phase
+          ) * 7;
+
+        const px =
+          x + Math.cos(angle) * distance;
+
+        const py =
+          y + Math.sin(angle) * distance;
+
+        // 自然閃爍效果
+
+        const twinkle =
+          0.5 + Math.sin(
+            time * 2 +
+            particle.phase
+          ) * 0.5;
+
+        const size =
+          particle.size *
+          (0.45 + twinkle * 0.25);
+
+        const opacity =
+          (0.45 + twinkle * 0.5) *
+          (0.35 + eased * 0.65);
+
+        ctx.globalAlpha = opacity;
+
+        // 彩色粒子柔光
+
+        glow(
+          px,
+          py,
+          size * 2.5,
+          [
+
+            [0, particle.color],
+
+            [0.3, particle.color],
+
+            [1, "rgba(255,255,255,0)"]
+
+          ]
+        );
+
+        // 彩色粒子核心
+
+        ctx.beginPath();
+
+        ctx.arc(
+          px,
+          py,
+          size * 0.45,
+          0,
+          Math.PI * 2
+        );
+
+        ctx.fillStyle =
+          particle.color;
+
+        ctx.fill();
+
+        // 粒子表面白色高光
+
+        ctx.globalAlpha =
+          opacity * 0.75;
+
+        ctx.beginPath();
+
+        ctx.arc(
+          px - size * 0.12,
+          py - size * 0.12,
+          size * 0.16,
+          0,
+          Math.PI * 2
+        );
+
+        ctx.fillStyle =
+          "#FFFFFF";
+
+        ctx.fill();
+
+        /* ==================================
+           06｜少量精緻四角星芒
+        ================================== */
+
+        if (i % 9 === 0) {
+
+          const starSize =
+            size * (1.2 + twinkle);
+
+          ctx.save();
+
+          ctx.translate(px, py);
+
+          ctx.globalAlpha =
+            twinkle * eased * 0.8;
+
+          ctx.fillStyle =
+            "#FFF9E8";
+
+          ctx.beginPath();
+
+          ctx.moveTo(
+            0,
+            -starSize * 1.8
+          );
+
+          ctx.lineTo(
+            starSize * 0.22,
+            -starSize * 0.22
+          );
+
+          ctx.lineTo(
+            starSize,
+            0
+          );
+
+          ctx.lineTo(
+            starSize * 0.22,
+            starSize * 0.22
+          );
+
+          ctx.lineTo(
+            0,
+            starSize * 1.8
+          );
+
+          ctx.lineTo(
+            -starSize * 0.22,
+            starSize * 0.22
+          );
+
+          ctx.lineTo(
+            -starSize,
+            0
+          );
+
+          ctx.lineTo(
+            -starSize * 0.22,
+            -starSize * 0.22
+          );
+
+          ctx.closePath();
+
+          ctx.fill();
+
+          ctx.restore();
+
+        }
+
+      }
+
+      /* ==================================
+         07｜外圍細小星光
+      ================================== */
+
+      for (let i = 0; i < 16; i++) {
+
+        const angle =
+          i * 2.399963 +
+          time * 0.08;
+
+        const distance =
+          radius * 2.1 +
+          (i % 5) * 8;
+
+        const sx =
+          x + Math.cos(angle) * distance;
+
+        const sy =
+          y + Math.sin(angle) * distance;
+
+        const alpha =
+          Math.pow(
+            Math.max(
+              0,
+              Math.sin(time * 1.5 + i)
+            ),
+            2
+          );
+
+        ctx.globalAlpha =
+          alpha * eased * 0.65;
+
+        ctx.beginPath();
+
+        ctx.arc(
+          sx,
+          sy,
+          0.7 + (i % 3) * 0.4,
+          0,
+          Math.PI * 2
+        );
+
+        ctx.fillStyle =
+          "#FFF5D5";
+
+        ctx.fill();
+
+      }
+
+      /* ==================================
+         08｜保留原始 AI 等待提示
+      ================================== */
+
+      if (state.phase === "waiting") {
+
+        ctx.globalAlpha = 1;
+
+        const message =
+          "想像正在融合" +
+
+          ".".repeat(
+            Math.floor(time * 2) % 4
+          );
+
+        ctx.font =
+          "500 14px sans-serif";
+
+        ctx.textAlign =
+          "center";
+
+        ctx.textBaseline =
+          "middle";
+
+        const textY =
+          y + radius + 65;
+
+        ctx.strokeStyle =
+          "rgba(35,45,65,0.45)";
+
+        ctx.lineWidth = 3;
+
+        ctx.strokeText(
+          message,
+          x,
+          textY
+        );
+
+        ctx.fillStyle =
+          "#FFF8E8";
+
+        ctx.fillText(
+          message,
+          x,
+          textY
+        );
+
+      }
+
+    } finally {
+
+      ctx.restore();
+
     }
 
-    // 等待提示
-    if (state.phase === "waiting") {
-      window.noStroke();
-
-      window.fill(255, 255, 255, 220);
-
-      window.textAlign(
-        window.CENTER,
-        window.CENTER
-      );
-
-      window.textSize(14);
-
-      window.text(
-        "想像正在融合" +
-        ".".repeat(
-          Math.floor(time * 2) % 4
-        ),
-        x,
-        y + radius + 55
-      );
-    }
-
-    window.pop();
   }
+
 
   function cancelFusion(reason) {
     if (!activeFusion) return;
@@ -1358,15 +1701,6 @@ setMessage(
 // V7｜AI 生成成功後的能量聚合動畫
 // ==========================================
 
-if (
-  window.MindspaceFusionVisual
-    ?.collapseBeforeBirth
-) {
-
-  await window.MindspaceFusionVisual
-    .collapseBeforeBirth(detail.id);
-
-}
 
 // 確認等待期間沒有離開世界
 
@@ -1501,7 +1835,7 @@ window.dispatchEvent(
   );
 
   fusion.analysisV3 = true;
-fusion.version = "5.0.0";
+fusion.version = "5.1.0";
 
 fusion.getLastGeneratedResult = function() {
   return fusion.lastGeneratedResult || null;
